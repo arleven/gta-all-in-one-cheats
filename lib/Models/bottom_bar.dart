@@ -1,7 +1,7 @@
+import 'package:all_gta/Models/game_config.dart';
 import 'package:all_gta/Models/theme_colors.dart';
 import 'package:all_gta/Networking/cheat_service.dart';
 import 'package:all_gta/Networking/hidden_location_service.dart';
-import 'package:all_gta/Presentation/Chat_Bot/chat_bot.dart';
 import 'package:all_gta/Presentation/Cheat_Screens/favorites.dart';
 import 'package:all_gta/Presentation/Cheat_Screens/iphone.dart';
 import 'package:all_gta/Presentation/Cheat_Screens/pc.dart';
@@ -49,9 +49,65 @@ class _BottomBarsState extends State<BottomBars> {
     _watchForPlatformChange();
   }
 
+Future<void> changeGame(String newGame) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+
+    final gameProvider = context.read<GameProvider>();
+    final recentProvider = context.read<RecentCheatsProvider>();
+    final oldPlatform = _selectedPlatformKey ?? widget.initialPlatform;
+    final newPlatform = resolvePlatform(newGame, oldPlatform);
+
+    // Everything up to setState runs synchronously (setString fills the prefs
+    // cache right away), so no frame can pair the new game with a platform it
+    // doesn't support.
+    final saved = [
+      prefs.setString('selectedGame', newGame),
+      prefs.setString('selectedPlatform', newPlatform),
+      gameProvider.setGame(newGame),
+    ];
+    HiddenLocationService.updateHiddenSelectedGame(newGame);
+    setState(() => _selectedPlatformKey = newPlatform);
+
+    final message = gameConfigFor(newGame).platformMessage;
+    if (newPlatform != oldPlatform && message != null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(message),
+            backgroundColor: const Color.fromRGBO(0, 169, 115, 1),
+            duration: const Duration(seconds: 2),
+            // Floats above the bottom bar so the tabs stay tappable.
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.fromLTRB(
+              16,
+              0,
+              16,
+              kBottomNavigationBarHeight + 16,
+            ),
+          ),
+        );
+    }
+
+    await Future.wait(saved);
+    await recentProvider.setGameAndPlatform(newGame, newPlatform);
+  }
+
+  String? _savedPlatform(SharedPreferences prefs) {
+    final platform = prefs.getString('selectedPlatform');
+    if (platform == null) return null;
+    return resolvePlatform(
+      prefs.getString('selectedGame') ?? widget.initialGame,
+      platform,
+    );
+  }
+
   Future<void> _checkPlatformChange() async {
     final prefs = await SharedPreferences.getInstance();
-    final currentPlatform = prefs.getString('selectedPlatform');
+    // _bootstrap picks the first platform.
+    if (!mounted || !_initDone) return;
+    final currentPlatform = _savedPlatform(prefs);
 
     if (currentPlatform != null && currentPlatform != _selectedPlatformKey) {
       setState(() {
@@ -70,15 +126,12 @@ class _BottomBarsState extends State<BottomBars> {
   Future<void> _bootstrap() async {
     final prefs = await SharedPreferences.getInstance();
 
-    _allowedGames = prefs.getStringList('selectedGames') ?? ['sanandreas'];
+    _allowedGames = allowedGamesFrom(prefs.getStringList('selectedGames'));
 
-    _selectedPlatformKey =
+    final storedPlatform =
         prefs.getString('selectedPlatform') ?? widget.initialPlatform;
-    final savedPlatform = prefs.getString('selectedPlatform');
-    print('Saved platform in prefs: $savedPlatform');
-    print('Initial platform: ${widget.initialPlatform}');
-    print(_selectedPlatformKey);
 
+    if (!mounted) return;
     final gameProvider = context.read<GameProvider>();
     await gameProvider.loadGame();
 
@@ -93,17 +146,28 @@ class _BottomBarsState extends State<BottomBars> {
 
     CheatService.updateSelectedGame(currentGame);
     HiddenLocationService.updateHiddenSelectedGame(currentGame);
-    final recentProvider = context.read<RecentCheatsProvider>();
-    await recentProvider.setGame(currentGame);
 
+    // Corrects stored state like GTA 6 + PC before the first screen is built.
+    final platform = resolvePlatform(currentGame, storedPlatform);
+    if (platform != storedPlatform) {
+      await prefs.setString('selectedPlatform', platform);
+    }
+
+    if (!mounted) return;
+    final recentProvider = context.read<RecentCheatsProvider>();
+    await recentProvider.setGameAndPlatform(currentGame, platform);
+
+    if (!mounted) return;
     setState(() {
+      _selectedPlatformKey = platform;
       _initDone = true;
     });
   }
 
   Future<void> _watchForPlatformChange() async {
     final prefs = await SharedPreferences.getInstance();
-    final platform = prefs.getString('selectedPlatform');
+    if (!mounted || !_initDone) return;
+    final platform = _savedPlatform(prefs);
 
     if (platform != null && platform != _selectedPlatformKey) {
       setState(() {
@@ -123,22 +187,26 @@ class _BottomBarsState extends State<BottomBars> {
         return Playstation(
           initialGame: widget.initialGame,
           initialPlatform: _selectedPlatformKey!,
+          onGameChanged: changeGame,
         );
       case 'pc':
         return Pc(
           initialGame: widget.initialGame,
           initialPlatform: _selectedPlatformKey!,
+          onGameChanged: changeGame,
         );
       case 'iphone':
         return Iphone(
           initialGame: widget.initialGame,
           initialPlatform: _selectedPlatformKey!,
+          onGameChanged: changeGame,
         );
       case 'xbox':
       default:
         return XboxScreen(
           initialGame: widget.initialGame,
           initialPlatform: _selectedPlatformKey!,
+          onGameChanged: changeGame,
         );
     }
   }
@@ -169,35 +237,14 @@ class _BottomBarsState extends State<BottomBars> {
         onPlatformChanged: (newPlatform) async {
           final prefs = await SharedPreferences.getInstance();
           await prefs.setString('selectedPlatform', newPlatform);
+          if (!mounted) return;
 
           setState(() => _selectedPlatformKey = newPlatform);
 
           final recentProvider = context.read<RecentCheatsProvider>();
           await recentProvider.setPlatform(newPlatform);
         },
-        onGameChanged: (newGame) async {
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setString('selectedGame', newGame);
-
-          final gameProvider = context.read<GameProvider>();
-          await gameProvider.setGame(newGame);
-          CheatService.updateSelectedGame(newGame);
-          HiddenLocationService.updateHiddenSelectedGame(newGame);
-
-          final recentProvider = context.read<RecentCheatsProvider>();
-          await recentProvider.setGame(newGame);
-
-          String? currentPlatform = prefs.getString('selectedPlatform');
-
-          if (newGame == 'libertycity' && currentPlatform != 'playstation') {
-            await prefs.setString('selectedPlatform', 'playstation');
-            setState(() => _selectedPlatformKey = 'playstation');
-
-            await recentProvider.setPlatform('playstation');
-          }
-
-          setState(() {});
-        },
+        onGameChanged: changeGame,
       ),
     ];
 
@@ -225,43 +272,6 @@ class _BottomBarsState extends State<BottomBars> {
         child: Stack(
           children: [
             screens[_selectedIndex],
-            if (_selectedIndex == 0)
-              Positioned(
-                right: 16,
-                top: MediaQuery.of(context).size.height / 1.9 - 28,
-                child: GestureDetector(
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (ctx) => ChatBot(
-                          initialQuestions:
-                              '${widget.initialPlatform} ${widget.initialGame}',
-                        ),
-                      ),
-                    );
-                  },
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: Colors.greenAccent.withOpacity(0.9),
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.3),
-                          blurRadius: 8,
-                          offset: Offset(2, 4),
-                        ),
-                      ],
-                    ),
-                    padding: const EdgeInsets.all(14),
-                    child: const Icon(
-                      Icons.chat_rounded,
-                      color: Colors.black,
-                      size: 28,
-                    ),
-                  ),
-                ),
-              ),
-
             Positioned(
               left: 0,
               right: 0,

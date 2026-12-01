@@ -162,7 +162,7 @@ class ARProductManager {
     String? instanceId = await ARCrashTracking.shared
         .getFirebaseAppInstanceId();
 
-    if (instanceId!.isNotEmpty) {
+    if (instanceId != null && instanceId.isNotEmpty) {
       await rc.Purchases.setFirebaseAppInstanceId(instanceId);
     }
   }
@@ -431,9 +431,9 @@ class ARProductManager {
     print("[ARProductManager][purchasePackage] In method.");
 
     try {
-      rc.CustomerInfo customerInfo = await rc.Purchases.purchasePackage(
+      rc.CustomerInfo customerInfo = (await rc.Purchases.purchasePackage(
         package,
-      );
+      )).customerInfo;
       print("[ARProductManager][purchasePackage] Success!");
       cachedCustomerInfo = customerInfo;
       successBlock(customerInfo);
@@ -685,7 +685,9 @@ class ARProductManager {
   // MARK: - Purchase Logic
   Future<void> makePurchase(BuildContext context, rc.Package product) async {
     try {
-      final customerInfo = await rc.Purchases.purchasePackage(product);
+      final customerInfo = (await rc.Purchases.purchasePackage(
+        product,
+      )).customerInfo;
 
       final entitlement = customerInfo.entitlements.all[product.identifier];
       final isActive = entitlement != null && entitlement.isActive;

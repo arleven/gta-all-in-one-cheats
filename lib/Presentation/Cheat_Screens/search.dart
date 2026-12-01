@@ -1,12 +1,9 @@
-import 'package:all_gta/Models/hidden_loc_card.dart';
-import 'package:all_gta/Models/simple_cheat_viewer.dart';
-import 'package:all_gta/Networking/hidden_location_model.dart';
-import 'package:all_gta/Networking/hidden_location_service.dart';
 import 'package:all_gta/Presentation/Cheat_Screens/rate_unlock.dart';
 import 'package:flutter/material.dart';
 import 'package:all_gta/Networking/cheat_codes_model.dart';
 import 'package:all_gta/Networking/cheat_service.dart';
 import 'package:all_gta/Models/cheat_cards.dart';
+import 'package:all_gta/Models/game_config.dart';
 import 'package:all_gta/Models/theme_colors.dart';
 import 'package:all_gta/Utils/code_mapper.dart';
 import 'package:all_gta/Models/image_swiper.dart';
@@ -14,6 +11,7 @@ import 'package:all_gta/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:all_gta/Provider/recent_cheat.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:all_gta/services/lock_service.dart';
 
 class SearchScreen extends StatefulWidget {
   final String platform;
@@ -33,16 +31,12 @@ class _SearchScreenState extends State<SearchScreen> {
   String _searchQuery = '';
   Set<String> _favorites = {};
   static const String _prefsKeyPrefix = 'favoriteCheats_';
-  final List<String> _lockedSections = ['Weapons', 'Vehicle'];
-  bool _hasReviewedUnlocked = false;
-  List<HiddenLocation> _allHiddenLocations = [];
-  List<HiddenLocation> _filteredHiddenLocations = [];
+  Set<String> _lockedSections = {'Weapons', 'Vehicle'};
 
   @override
   void initState() {
     super.initState();
     _loadCheats();
-    _loadUnlockStatus();
     _loadFavorites();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -52,13 +46,6 @@ class _SearchScreenState extends State<SearchScreen> {
           listen: false,
         ).setPlatform(widget.platform);
       });
-    });
-  }
-
-  Future<void> _loadUnlockStatus() async {
-    final prefs = await SharedPreferences.getInstance();
-    setState(() {
-      _hasReviewedUnlocked = prefs.getBool('hasReviewedUnlocked') ?? false;
     });
   }
 
@@ -104,33 +91,30 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Future<void> _loadCheats() async {
     setState(() => _isLoading = true);
+    final game = CheatService.selectedGame;
     List<CheatCode> cheats = [];
-    List<HiddenLocation> hidden = [];
 
     switch (widget.platform.toLowerCase()) {
       case 'xbox':
         cheats = await CheatService.fetchXboxCheats(useCacheFirst: true);
-        hidden = await HiddenLocationService.fetchXboxHiddenLocation();
         break;
       case 'playstation':
         cheats = await CheatService.fetchPlaystationCheats(useCacheFirst: true);
-        hidden = await HiddenLocationService.fetchPlaystationHiddenLocation();
         break;
       case 'iphone':
         cheats = await CheatService.fetchIphoneCheats(useCacheFirst: true);
-        hidden = await HiddenLocationService.fetchIphoneHiddenLocation();
         break;
       case 'pc':
         cheats = await CheatService.fetchPcCheats(useCacheFirst: true);
-        hidden = await HiddenLocationService.fetchPcHiddenLocation();
         break;
     }
 
+    if (!mounted) return;
     setState(() {
       _allCheats = cheats;
-      _allHiddenLocations = hidden;
+      final sections = cheats.map((e) => e.section).toSet().toList()..sort();
+      _lockedSections = lockedSectionsFor(game, sections);
       _filteredCheats = [];
-      _filteredHiddenLocations = [];
       _isLoading = false;
     });
   }
@@ -141,7 +125,6 @@ class _SearchScreenState extends State<SearchScreen> {
       _searchQuery = query;
       if (query.isEmpty) {
         _filteredCheats = [];
-        _filteredHiddenLocations = [];
       } else {
         _filteredCheats = _allCheats.where((cheat) {
           return cheat.title.toLowerCase().contains(lowerQuery) ||
@@ -149,23 +132,19 @@ class _SearchScreenState extends State<SearchScreen> {
               cheat.codes.toLowerCase().contains(lowerQuery) ||
               cheat.section.toLowerCase().contains(lowerQuery);
         }).toList();
-
-        _filteredHiddenLocations = _allHiddenLocations.where((hidden) {
-          return hidden.title.toLowerCase().contains(lowerQuery) ||
-              hidden.desc.toLowerCase().contains(lowerQuery) ||
-              hidden.section.toLowerCase().contains(lowerQuery);
-        }).toList();
       }
     });
   }
 
   _showBottomSheetWithImages(CheatCode cheat) async {
     debugPrint('🧩 Opening bottom sheet for: ${cheat.title}');
-    debugPrint('🎬 Video URL: ${cheat.youtube}');
     debugPrint('📝 Description: ${cheat.description}');
     debugPrint('💾 Code: ${cheat.codes}');
     final codes = cheat.codes.split(',').map((code) => code.trim()).toList();
-    final imagePaths = codes.map((code) => getXboxImagePath(code)).toList();
+    final imageMapper = widget.platform.toLowerCase() == 'playstation'
+        ? getPlaystationImagePath
+        : getXboxImagePath;
+    final imagePaths = codes.map((code) => imageMapper(code)).toList();
     final codeTexts = codes;
 
     showModalBottomSheet(
@@ -185,67 +164,9 @@ class _SearchScreenState extends State<SearchScreen> {
           child: SlidingImageViewer(
             imagePaths: imagePaths,
             codeTexts: codeTexts,
-            videourl: 'https://www.youtube.com/watch?v=ks_0L3kHwn8',
             desc: cheat.description,
             title: cheat.title,
           ),
-        ),
-      ),
-    );
-  }
-
-  _showHiddenLocationBottomSheet(HiddenLocation hidden) {
-    debugPrint('🧩 Opening bottom sheet for: ${hidden.title}');
-    debugPrint('🎬 Video URL: ${hidden.videourl}');
-    debugPrint('📝 Description: ${hidden.desc}');
-    debugPrint('💾 Code: ${hidden.section}');
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => FractionallySizedBox(
-        heightFactor: 0.60,
-        child: Container(
-          decoration: const BoxDecoration(
-            color: Colors.black,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-          ),
-
-          child: SimpleCheatViewer(
-            videourl: 'https://www.youtube.com/watch?v=ks_0L3kHwn8',
-            desc: hidden.desc,
-            title: hidden.title,
-          ),
-        ),
-      ),
-    );
-  }
-
-  _showBottomSheetSimple(CheatCode cheat) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.black,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => FractionallySizedBox(
-        heightFactor: 0.60,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Expanded(
-              child: SimpleCheatViewer(
-                title: cheat.title,
-                videourl: 'https://www.youtube.com/watch?v=ks_0L3kHwn8',
-                desc: cheat.description,
-                code: cheat.codes,
-              ),
-            ),
-          ],
         ),
       ),
     );
@@ -341,8 +262,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       const SizedBox(height: 16),
 
                       if (_searchQuery.isEmpty)
-                        (recentCheats.isEmpty &&
-                                recentProvider.recentHiddenLocations.isEmpty)
+                        recentCheats.isEmpty
                             ? SizedBox(
                                 height:
                                     MediaQuery.of(context).size.height * 0.6,
@@ -408,10 +328,8 @@ class _SearchScreenState extends State<SearchScreen> {
                                           useImages: useImages,
                                           imageMapper: imageMapper,
                                           onTap: () {
-                                            if (widget.platform == 'iphone' ||
-                                                widget.platform == 'pc') {
-                                              _showBottomSheetSimple(cheat);
-                                            } else {
+                                            // PC and iPhone cheats have no button sheet.
+                                            if (widget.platform != 'iphone' && widget.platform != 'pc') {
                                               _showBottomSheetWithImages(cheat);
                                             }
                                           },
@@ -421,144 +339,9 @@ class _SearchScreenState extends State<SearchScreen> {
                                     const SizedBox(height: 30),
                                   ],
 
-                                  if (recentProvider
-                                      .recentHiddenLocations
-                                      .isNotEmpty) ...[
-                                    const Padding(
-                                      padding: EdgeInsets.only(bottom: 12),
-                                      child: Text(
-                                        'Recent Hidden Locations',
-                                        style: TextStyle(
-                                          fontSize: 16,
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
-                                    ...recentProvider.recentHiddenLocations.map((
-                                      loc,
-                                    ) {
-                                      final isLocked =
-                                          _lockedSections.contains(
-                                            loc['section'],
-                                          ) &&
-                                          !_hasReviewedUnlocked;
-
-                                      if (isLocked) {
-                                        return Card(
-                                          color: AppColors.notSelectedbg,
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              16,
-                                            ),
-                                          ),
-                                          child: Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              vertical: 16,
-                                              horizontal: 12,
-                                            ),
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  loc['title'] ?? '',
-                                                  style: const TextStyle(
-                                                    color: Colors.white,
-                                                    fontWeight: FontWeight.w500,
-                                                    fontSize: 14,
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 12),
-                                                Align(
-                                                  alignment:
-                                                      Alignment.centerLeft,
-                                                  child: GestureDetector(
-                                                    onTap: () {
-                                                      Navigator.of(
-                                                        context,
-                                                      ).push(
-                                                        MaterialPageRoute(
-                                                          builder: (_) =>
-                                                              const ReviewToUnlcock(),
-                                                        ),
-                                                      );
-                                                    },
-                                                    child: Container(
-                                                      padding:
-                                                          const EdgeInsets.symmetric(
-                                                            horizontal: 12,
-                                                            vertical: 8,
-                                                          ),
-                                                      decoration: BoxDecoration(
-                                                        color:
-                                                            const Color.fromRGBO(
-                                                              31,
-                                                              69,
-                                                              50,
-                                                              1,
-                                                            ),
-                                                        border: Border.all(
-                                                          width: 1.8,
-                                                          color:
-                                                              const Color.fromRGBO(
-                                                                31,
-                                                                164,
-                                                                106,
-                                                                1,
-                                                              ),
-                                                        ),
-                                                        borderRadius:
-                                                            BorderRadius.circular(
-                                                              12,
-                                                            ),
-                                                      ),
-                                                      child: Text(
-                                                        AppLocalizations.of(
-                                                          context,
-                                                        )!.unlock,
-                                                        style: const TextStyle(
-                                                          color: Colors.white,
-                                                          fontWeight:
-                                                              FontWeight.w500,
-                                                          fontSize: 14,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        );
-                                      }
-
-                                      return HiddenLocationCard(
-                                        title: loc['title'] ?? '',
-                                        desc: loc['desc'] ?? '',
-                                        isFavorite: _favorites.contains(
-                                          loc['title'],
-                                        ),
-                                        onFavoriteToggle: (_) =>
-                                            _toggleFavorite(loc['title']),
-                                        onTap: () {
-                                          _showHiddenLocationBottomSheet(
-                                            HiddenLocation(
-                                              title: loc['title'] ?? '',
-                                              desc: loc['desc'] ?? '',
-                                              videourl: loc['videourl'] ?? '',
-                                              section: loc['section'],
-                                              rawData: loc,
-                                            ),
-                                          );
-                                        },
-                                      );
-                                    }),
-                                  ],
                                 ],
                               )
-                      else if (_filteredCheats.isEmpty &&
-                          _filteredHiddenLocations.isEmpty)
+                      else if (_filteredCheats.isEmpty)
                         SizedBox(
                           height: MediaQuery.of(context).size.height * 0.6,
                           child: Center(
@@ -604,8 +387,10 @@ class _SearchScreenState extends State<SearchScreen> {
                                 }
 
                                 final isLocked =
-                                    _lockedSections.contains(cheat.section) &&
-                                    !_hasReviewedUnlocked;
+                                    LockService.instance.shouldShowLock(
+                                      cheat.section,
+                                      _lockedSections,
+                                    );
 
                                 if (isLocked) {
                                   return Card(
@@ -701,10 +486,8 @@ class _SearchScreenState extends State<SearchScreen> {
                                     useImages: useImages,
                                     imageMapper: imageMapper,
                                     onTap: () {
-                                      if (widget.platform == 'iphone' ||
-                                          widget.platform == 'pc') {
-                                        _showBottomSheetSimple(cheat);
-                                      } else {
+                                      // PC and iPhone cheats have no button sheet.
+                                      if (widget.platform != 'iphone' && widget.platform != 'pc') {
                                         _showBottomSheetWithImages(cheat);
                                       }
                                     },
@@ -714,110 +497,6 @@ class _SearchScreenState extends State<SearchScreen> {
                               const SizedBox(height: 20),
                             ],
 
-                            if (_filteredHiddenLocations.isNotEmpty) ...[
-                              const Padding(
-                                padding: EdgeInsets.only(bottom: 8),
-                                child: Text(
-                                  'Hidden Locations',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                              ..._filteredHiddenLocations.map((hidden) {
-                                final isLocked =
-                                    _lockedSections.contains(hidden.section) &&
-                                    !_hasReviewedUnlocked;
-
-                                if (isLocked) {
-                                  return Card(
-                                    color: AppColors.notSelectedbg,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(16),
-                                    ),
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(16),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            hidden.title,
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontWeight: FontWeight.w500,
-                                              fontSize: 14,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 12),
-                                          Align(
-                                            alignment: Alignment.centerLeft,
-                                            child: GestureDetector(
-                                              onTap: () {
-                                                Navigator.of(context).push(
-                                                  MaterialPageRoute(
-                                                    builder: (_) =>
-                                                        const ReviewToUnlcock(),
-                                                  ),
-                                                );
-                                              },
-                                              child: Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 12,
-                                                      vertical: 8,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  color: const Color.fromRGBO(
-                                                    31,
-                                                    69,
-                                                    50,
-                                                    1,
-                                                  ),
-                                                  border: Border.all(
-                                                    width: 1.8,
-                                                    color: const Color.fromRGBO(
-                                                      31,
-                                                      164,
-                                                      106,
-                                                      1,
-                                                    ),
-                                                  ),
-                                                  borderRadius:
-                                                      BorderRadius.circular(12),
-                                                ),
-                                                child: Text(
-                                                  AppLocalizations.of(
-                                                    context,
-                                                  )!.unlock,
-                                                  style: const TextStyle(
-                                                    color: Colors.white,
-                                                    fontWeight: FontWeight.w500,
-                                                    fontSize: 14,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  );
-                                }
-
-                                return HiddenLocationCard(
-                                  title: hidden.title,
-                                  desc: hidden.desc,
-                                  isFavorite: _favorites.contains(hidden.title),
-                                  onFavoriteToggle: (_) =>
-                                      _toggleFavorite(hidden.title),
-                                  onTap: () =>
-                                      _showHiddenLocationBottomSheet(hidden),
-                                );
-                              }),
-                            ],
                           ],
                         ),
 

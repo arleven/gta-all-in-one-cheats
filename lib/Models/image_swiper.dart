@@ -3,19 +3,16 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 
 class SlidingImageViewer extends StatefulWidget {
   final List<String> imagePaths;
   final List<String> codeTexts;
-  final String? videourl;
   final String? desc;
   final String title;
 
   const SlidingImageViewer({
     required this.imagePaths,
     required this.codeTexts,
-    this.videourl,
     this.desc,
     required this.title,
     super.key,
@@ -32,56 +29,20 @@ class _SlidingImageViewerState extends State<SlidingImageViewer> {
   int _currentSpeedMultiplier = 1;
   bool _isPlaying = false;
   final FlutterTts _flutterTts = FlutterTts();
-  YoutubePlayerController? _youtubeController;
 
   @override
   void initState() {
     super.initState();
     _controller = PageController(viewportFraction: 0.5);
 
-    if (widget.videourl != null && widget.videourl!.isNotEmpty) {
-      final videoId = YoutubePlayer.convertUrlToId(
-        'https://www.youtube.com/watch?v=bsKuFbSPXfg&t=37s',
-      );
-      if (videoId != null) {
-        _youtubeController = YoutubePlayerController(
-          initialVideoId: videoId,
-          flags: const YoutubePlayerFlags(
-            autoPlay: true,
-            mute: false,
-            enableCaption: false,
-            loop: true,
-          ),
-        )..addListener(_onVideoStateChanged);
-      }
-    }
-
     _loadSavedSpeed().then((_) async {
       await _setupTts();
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_youtubeController == null) {
-          _isPlaying = true;
-          _speakCode(widget.codeTexts[0]);
-          _startAutoSlider();
-        }
+        _isPlaying = true;
+        _speakCode(widget.codeTexts[0]);
+        _startAutoSlider();
       });
     });
-  }
-
-  void _onVideoStateChanged() {
-    if (_youtubeController == null) return;
-    final playerState = _youtubeController!.value.playerState;
-
-    if (playerState == PlayerState.playing) {
-      _autoSlideTimer?.cancel();
-      _flutterTts.stop();
-    } else if (playerState == PlayerState.paused ||
-        playerState == PlayerState.ended) {
-      if (_isPlaying &&
-          (_autoSlideTimer == null || !_autoSlideTimer!.isActive)) {
-        _startAutoSlider();
-      }
-    }
   }
 
   Future<void> _loadSavedSpeed() async {
@@ -186,8 +147,6 @@ class _SlidingImageViewerState extends State<SlidingImageViewer> {
     _autoSlideTimer?.cancel();
     _controller.dispose();
     _flutterTts.stop();
-    _youtubeController?.removeListener(_onVideoStateChanged);
-    _youtubeController?.dispose();
     super.dispose();
   }
 
@@ -205,40 +164,6 @@ class _SlidingImageViewerState extends State<SlidingImageViewer> {
         style: const TextStyle(
           color: Colors.white,
           fontWeight: FontWeight.bold,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildVideoPlayer() {
-    if (_youtubeController == null) return const SizedBox.shrink();
-    final screenWidth = MediaQuery.of(context).size.width;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16.0),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          width: screenWidth * 0.9,
-          height: screenWidth * 0.5,
-          color: Colors.black,
-          child: YoutubePlayer(
-            controller: _youtubeController!,
-            showVideoProgressIndicator: true,
-            progressIndicatorColor: Colors.greenAccent,
-            bottomActions: [
-              const SizedBox(width: 14.0),
-              CurrentPosition(),
-              const SizedBox(width: 8.0),
-              ProgressBar(
-                isExpanded: true,
-                colors: const ProgressBarColors(
-                  playedColor: Colors.greenAccent,
-                  handleColor: Colors.white,
-                ),
-              ),
-              const PlaybackSpeedButton(),
-            ],
-          ),
         ),
       ),
     );
@@ -282,27 +207,6 @@ class _SlidingImageViewerState extends State<SlidingImageViewer> {
             ),
             const SizedBox(height: 16),
           ],
-          if (_youtubeController != null) _buildVideoPlayer(),
-
-          if (widget.desc != null &&
-              widget.desc!.isNotEmpty &&
-              widget.videourl != null &&
-              widget.videourl!.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 20.0,
-                vertical: 12.0,
-              ),
-              child: Text(
-                widget.desc!,
-                textAlign: TextAlign.left,
-                style: const TextStyle(
-                  color: Colors.white70,
-                  fontSize: 15,
-                  height: 1.4,
-                ),
-              ),
-            ),
 
           const SizedBox(height: 12),
 

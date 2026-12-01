@@ -21,6 +21,7 @@ class _ChooseAdventureScreenState extends State<ChooseAdventureScreen> {
     {'title': 'GTA V', 'desc': 'Unlimited fun, endless chaos'},
     {'title': 'Vice City', 'desc': 'Neon nights, 80s vibes forever'},
     {'title': 'Liberty City', 'desc': 'Concrete jungle, survive the grind'},
+    {'title': 'GTA 6', 'desc': 'New state, new stories, new chaos'},
   ];
 
   void openWebView(BuildContext context, String url) {
@@ -228,6 +229,8 @@ class _ChooseAdventureScreenState extends State<ChooseAdventureScreen> {
                                             return 'vicecity';
                                           case 'Liberty City':
                                             return 'libertycity';
+                                          case 'GTA 6':
+                                            return 'gta6';
                                           default:
                                             return '';
                                         }

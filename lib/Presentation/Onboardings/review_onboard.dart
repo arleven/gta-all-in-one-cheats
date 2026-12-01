@@ -3,6 +3,7 @@ import 'package:all_gta/Models/bottom_bar.dart';
 import 'package:all_gta/Models/theme_colors.dart';
 import 'package:in_app_review/in_app_review.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:all_gta/services/lock_service.dart';
 
 class ReviewOnboard extends StatefulWidget {
   const ReviewOnboard({super.key});
@@ -23,6 +24,8 @@ class _ReviewOnboardState extends State<ReviewOnboard> {
 
     // Save that user clicked Rate
     await prefs.setBool('userClickedRate', true);
+    // Older versions treat this as a review unlock, so mirror it now.
+    await LockService.instance.markUnlockedByReview(prefs: prefs);
 
     if (await inAppReview.isAvailable()) {
       // Await until the system attempts to show review popup

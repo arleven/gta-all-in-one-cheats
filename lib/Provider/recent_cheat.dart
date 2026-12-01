@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:all_gta/Models/game_config.dart';
 import 'package:all_gta/Networking/hidden_location_model.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -21,8 +22,11 @@ class RecentCheatsProvider extends ChangeNotifier {
 
   Future<void> _initialize() async {
     final prefs = await SharedPreferences.getInstance();
-    _platform = prefs.getString('selectedPlatform') ?? 'xbox';
     _game = prefs.getString('selectedGame') ?? 'sanandreas';
+    _platform = resolvePlatform(
+      _game,
+      prefs.getString('selectedPlatform') ?? 'xbox',
+    );
     await loadRecentCheats();
     await loadRecentHiddenLocations();
   }
@@ -45,6 +49,14 @@ class RecentCheatsProvider extends ChangeNotifier {
       await loadRecentCheats();
       await loadRecentHiddenLocations();
     }
+  }
+
+  Future<void> setGameAndPlatform(String game, String platform) async {
+    if (_game == game && _platform == platform) return;
+    _game = game;
+    _platform = platform;
+    await loadRecentCheats();
+    await loadRecentHiddenLocations();
   }
 
   Future<void> loadRecentCheats() async {

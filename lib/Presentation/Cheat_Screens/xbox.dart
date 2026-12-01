@@ -1,5 +1,4 @@
-import 'package:all_gta/Models/hidden_loc_card.dart';
-import 'package:all_gta/Models/simple_cheat_viewer.dart';
+import 'package:all_gta/Models/game_config.dart';
 import 'package:all_gta/Models/theme_colors.dart';
 import 'package:all_gta/Presentation/Cheat_Screens/rate_unlock.dart';
 import 'package:flutter/material.dart';
@@ -15,16 +14,19 @@ import 'dart:convert';
 import 'package:all_gta/Provider/recent_cheat.dart';
 import 'package:provider/provider.dart';
 import 'package:all_gta/Provider/game_provider.dart';
-import 'package:all_gta/Networking/hidden_location_model.dart';
+import 'package:all_gta/services/lock_service.dart';
 import 'package:all_gta/Networking/hidden_location_service.dart';
 
 class XboxScreen extends StatefulWidget {
   final String initialGame;
   final String initialPlatform;
+  final Future<void> Function(String game) onGameChanged;
+
   const XboxScreen({
     super.key,
     required this.initialGame,
     required this.initialPlatform,
+    required this.onGameChanged,
   });
 
   @override
@@ -42,14 +44,11 @@ class _XboxScreenState extends State<XboxScreen> {
   static const String _prefsKey = 'favoriteCheats_xbox';
   String? _selectedSection;
   List<String> _allSections = [];
-  final Set<String> _lockedSections = {'Weapons', 'Vehicle'};
-  bool _hasReviewedUnlocked = false;
-  static const String _reviewUnlockKey = 'unlockedReviewed';
+  Set<String> _lockedSections = {'Weapons', 'Vehicle'};
   final GlobalKey _gameTrailingKey = GlobalKey();
   List<String> _allowedGames = [];
   bool _initDone = false;
   String? _selectedPlatformKey;
-  List<HiddenLocation> _hiddenLocations = [];
 
   @override
   void initState() {
@@ -59,7 +58,6 @@ class _XboxScreenState extends State<XboxScreen> {
     _loadSelectedLanguage();
     _loadCheats();
     _loadSelectedGame();
-    _loadReviewUnlockStatus();
     _bootstrap();
 
     //  _searchFocusNode.addListener(() {
@@ -79,25 +77,12 @@ class _XboxScreenState extends State<XboxScreen> {
     });
   }
 
-  final Map<String, String> _localizedGames = const {
-    'gtav': 'GTA V',
-    'sanandreas': 'San Andreas',
-    'vicecity': 'Vice City',
-    'libertycity': 'Liberty City',
-  };
 
   Future<void> _loadSelectedGame() async {
     final prefs = await SharedPreferences.getInstance();
     final savedGame = prefs.getString('selectedGame') ?? 'sanandreas';
     CheatService.updateSelectedGame(savedGame);
     HiddenLocationService.updateHiddenSelectedGame(savedGame);
-  }
-
-  Future<void> _loadReviewUnlockStatus() async {
-    final prefs = await SharedPreferences.getInstance();
-    setState(() {
-      _hasReviewedUnlocked = prefs.getBool(_reviewUnlockKey) ?? false;
-    });
   }
 
   Future<void> _loadSelectedLanguage() async {
@@ -110,18 +95,18 @@ class _XboxScreenState extends State<XboxScreen> {
   void _loadCheats() async {
     setState(() => _isLoading = true);
 
+    final game = CheatService.selectedGame;
     final fresh = await CheatService.fetchXboxCheats(useCacheFirst: false);
-    final hidden = await HiddenLocationService.fetchXboxHiddenLocation();
 
     if (!mounted) return;
     setState(() {
       _allCheats = fresh;
-      _hiddenLocations = hidden;
       _isLoading = false;
 
       final uniqueSections = fresh.map((e) => e.section).toSet().toList();
       uniqueSections.sort();
       _allSections = uniqueSections;
+      _lockedSections = lockedSectionsFor(game, _allSections);
 
       if (_allSections.isNotEmpty &&
           (_selectedSection == null ||
@@ -133,6 +118,7 @@ class _XboxScreenState extends State<XboxScreen> {
 
   void _refreshCheatsInBackground() async {
     try {
+      final game = CheatService.selectedGame;
       final fresh = await CheatService.fetchXboxCheats(useCacheFirst: false);
       if (_isMounted) {
         final sections = fresh.map((e) => e.section).toSet().toList();
@@ -140,6 +126,7 @@ class _XboxScreenState extends State<XboxScreen> {
         setState(() {
           _allCheats = fresh;
           _allSections = sections;
+          _lockedSections = lockedSectionsFor(game, _allSections);
 
           if (_allSections.isNotEmpty &&
               (_selectedSection == null ||
@@ -216,34 +203,8 @@ class _XboxScreenState extends State<XboxScreen> {
           child: SlidingImageViewer(
             imagePaths: imagePaths,
             codeTexts: codes,
-            videourl: cheat.youtube ?? '',
             desc: cheat.description,
             title: cheat.title,
-          ),
-        ),
-      ),
-    );
-  }
-
-  _showHiddenLocationBottomSheet(HiddenLocation hidden) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => FractionallySizedBox(
-        heightFactor: 0.60,
-        child: Container(
-          decoration: const BoxDecoration(
-            color: Colors.black,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-          ),
-          child: SimpleCheatViewer(
-            videourl: hidden.videourl,
-            desc: hidden.desc,
-            title: hidden.title,
           ),
         ),
       ),
@@ -253,7 +214,7 @@ class _XboxScreenState extends State<XboxScreen> {
   Future<void> _bootstrap() async {
     final prefs = await SharedPreferences.getInstance();
 
-    _allowedGames = prefs.getStringList('selectedGames') ?? ['sanandreas'];
+    _allowedGames = allowedGamesFrom(prefs.getStringList('selectedGames'));
 
     _selectedPlatformKey =
         prefs.getString('selectedPlatform') ?? widget.initialPlatform;
@@ -324,6 +285,8 @@ class _XboxScreenState extends State<XboxScreen> {
 
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: const Color.fromRGBO(42, 40, 40, 1),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -350,31 +313,20 @@ class _XboxScreenState extends State<XboxScreen> {
 
             const SizedBox(height: 16),
 
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  children: [
             for (int i = 0; i < _allowedGames.length; i++) ...[
               InkWell(
                 borderRadius: BorderRadius.circular(12),
                 onTap: () async {
-                  final prefs = await SharedPreferences.getInstance();
-                  final selectedGame = _allowedGames[i];
+                          Navigator.pop(context);
+                          await widget.onGameChanged(_allowedGames[i]);
 
-                  await prefs.setString('selectedGame', selectedGame);
-
-                  if (selectedGame == 'libertycity') {
-                    await prefs.setString('selectedPlatform', 'playstation');
-                    print('⚙️ Platform switched automatically to PlayStation');
-                  }
-
-                  final gameProvider = context.read<GameProvider>();
-                  await gameProvider.setGame(selectedGame);
-                  CheatService.updateSelectedGame(selectedGame);
-                  HiddenLocationService.updateHiddenSelectedGame(selectedGame);
-
-                  final recentProvider = context.read<RecentCheatsProvider>();
-                  await recentProvider.setGame(selectedGame);
-
-                  setState(() {});
-                  Navigator.pop(context);
-                },
+                          // Still mounted only if the platform was kept.
+                          if (mounted) _loadFavorites();
+                        },
 
                 child: Container(
                   width: double.infinity,
@@ -400,7 +352,7 @@ class _XboxScreenState extends State<XboxScreen> {
                   ),
                   alignment: Alignment.center,
                   child: Text(
-                    _localizedGames[_allowedGames[i]]!,
+                    gameTitles[_allowedGames[i]]!,
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 18,
@@ -411,6 +363,10 @@ class _XboxScreenState extends State<XboxScreen> {
                 ),
               ),
             ],
+                  ],
+                ),
+              ),
+            ),
 
             const SizedBox(height: 45),
           ],
@@ -431,41 +387,6 @@ class _XboxScreenState extends State<XboxScreen> {
         ),
       ),
     );
-  }
-
-  Future<void> saveRecentHiddenLocation(
-    BuildContext context,
-    HiddenLocation location,
-    String platform,
-  ) async {
-    final prefs = await SharedPreferences.getInstance();
-    final game = prefs.getString('selectedGame') ?? 'sanandreas';
-    final key =
-        'recentHiddenLocations_${game.toLowerCase()}_${platform.toLowerCase()}';
-
-    List<Map<String, dynamic>> recents = [];
-
-    final stored = prefs.getString(key);
-    if (stored != null) {
-      recents = List<Map<String, dynamic>>.from(jsonDecode(stored));
-    }
-
-    recents.removeWhere((c) => c['section'] == location.title);
-
-    recents.insert(0, {
-      'title': location.title,
-      'desc': location.desc,
-      'videourl': location.videourl,
-      'section': location.section,
-      'platform': platform,
-    });
-
-    if (recents.length > 15) recents = recents.sublist(0, 15);
-
-    await prefs.setString(key, jsonEncode(recents));
-
-    final provider = Provider.of<RecentCheatsProvider>(context, listen: false);
-    provider.loadRecentHiddenLocations();
   }
 
   @override
@@ -491,9 +412,6 @@ class _XboxScreenState extends State<XboxScreen> {
       groupedCheats.putIfAbsent(cheat.section, () => []).add(cheat);
     }
 
-    final filteredHidden = _hiddenLocations
-        .where((loc) => loc.section == _selectedSection)
-        .toList();
 
     if (!_initDone) {
       return Scaffold(
@@ -517,12 +435,16 @@ class _XboxScreenState extends State<XboxScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Xbox',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 26,
+                  Flexible(
+                    child: Text(
+                      'Xbox',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 26,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   GestureDetector(
@@ -642,8 +564,10 @@ class _XboxScreenState extends State<XboxScreen> {
                                 const SizedBox(height: 12),
                                 ...cheats.map((cheat) {
                                   final isLocked =
-                                      _lockedSections.contains(entry.key) &&
-                                      !_hasReviewedUnlocked;
+                                      LockService.instance.shouldShowLock(
+                                        entry.key,
+                                        _lockedSections,
+                                      );
 
                                   if (isLocked) {
                                     return Card(
@@ -761,128 +685,11 @@ class _XboxScreenState extends State<XboxScreen> {
                                     },
                                   );
                                 }),
-                                if (filteredHidden.isEmpty)
-                                  SizedBox(height: 40),
+                                SizedBox(height: 40),
                               ],
                             );
                           }),
 
-                          // --- Hidden locations section ---
-                          if (filteredHidden.isNotEmpty) ...[
-                            const SizedBox(height: 16),
-                            Text(
-                              "Hidden Locations",
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 18,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            ...filteredHidden.map((hidden) {
-                              final isLocked =
-                                  _lockedSections.contains(hidden.section) &&
-                                  !_hasReviewedUnlocked;
-
-                              if (isLocked) {
-                                return Card(
-                                  color: AppColors.notSelectedbg,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(16),
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 16,
-                                      horizontal: 12,
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          hidden.title,
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.w500,
-                                            fontSize: 14,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 12),
-                                        Align(
-                                          alignment: Alignment.centerLeft,
-                                          child: GestureDetector(
-                                            onTap: () {
-                                              Navigator.of(context).push(
-                                                MaterialPageRoute(
-                                                  builder: (_) =>
-                                                      const ReviewToUnlcock(),
-                                                ),
-                                              );
-                                            },
-                                            child: Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 12,
-                                                    vertical: 8,
-                                                  ),
-                                              decoration: BoxDecoration(
-                                                color: const Color.fromRGBO(
-                                                  31,
-                                                  69,
-                                                  50,
-                                                  1,
-                                                ),
-                                                border: Border.all(
-                                                  width: 1.8,
-                                                  color: const Color.fromRGBO(
-                                                    31,
-                                                    164,
-                                                    106,
-                                                    1,
-                                                  ),
-                                                ),
-                                                borderRadius:
-                                                    BorderRadius.circular(12),
-                                              ),
-                                              child: Text(
-                                                AppLocalizations.of(
-                                                  context,
-                                                )!.unlock,
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontWeight: FontWeight.w500,
-                                                  fontSize: 14,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              }
-
-                              return HiddenLocationCard(
-                                title: hidden.title,
-                                desc: hidden.desc,
-                                isFavorite: _favorites.contains(hidden.title),
-                                onFavoriteToggle: (_) =>
-                                    toggleFavorite(hidden.title),
-                                onTap: () {
-                                  print(hidden.videourl);
-                                  _showHiddenLocationBottomSheet(hidden);
-
-                                  Provider.of<RecentCheatsProvider>(
-                                    context,
-                                    listen: false,
-                                  ).addRecentHiddenLocation(hidden);
-                                },
-                              );
-                            }),
-
-                            const SizedBox(height: 40),
-                          ],
                         ],
                       ),
               ),

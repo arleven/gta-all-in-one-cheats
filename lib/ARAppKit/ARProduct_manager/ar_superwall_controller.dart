@@ -166,7 +166,9 @@ class RCPurchaseController extends sw.PurchaseController {
     Future<rc.CustomerInfo> performPurchase() async {
       // Attempt to purchase product
       rc.CustomerInfo customerInfo =
-          await rc.Purchases.purchaseSubscriptionOption(subscriptionOption);
+          (await rc.Purchases.purchaseSubscriptionOption(
+            subscriptionOption,
+          )).customerInfo;
       return customerInfo;
     }
 
@@ -182,9 +184,9 @@ class RCPurchaseController extends sw.PurchaseController {
     // Define the async perform purchase function
     Future<rc.CustomerInfo> performPurchase() async {
       // Attempt to purchase product
-      rc.CustomerInfo customerInfo = await rc.Purchases.purchaseStoreProduct(
+      rc.CustomerInfo customerInfo = (await rc.Purchases.purchaseStoreProduct(
         storeProduct,
-      );
+      )).customerInfo;
       return customerInfo;
     }
 

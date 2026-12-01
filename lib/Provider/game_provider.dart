@@ -16,11 +16,12 @@ class GameProvider extends ChangeNotifier {
   }
 
   Future<void> setGame(String game) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('selectedGame', game);
+    // Update in memory first so nothing can render with the old game.
     _selectedGame = game;
     CheatService.updateSelectedGame(game);
     notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('selectedGame', game);
   }
 
   Future<void> loadHiddenGame() async {

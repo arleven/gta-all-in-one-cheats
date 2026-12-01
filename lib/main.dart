@@ -1,4 +1,5 @@
 import 'package:all_gta/Provider/recent_cheat.dart';
+import 'package:all_gta/services/lock_service.dart';
 import 'package:flutter/material.dart';
 import 'package:all_gta/Presentation/Onboardings/splash_screen.dart';
 import 'package:all_gta/l10n/app_localizations.dart';
@@ -9,6 +10,8 @@ import 'package:provider/provider.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Must run before anything else writes SharedPreferences.
+  await LockService.instance.init();
   runApp(
     MultiProvider(
       providers: [

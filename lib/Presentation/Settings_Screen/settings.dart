@@ -1,3 +1,4 @@
+import 'package:all_gta/Models/game_config.dart';
 import 'package:all_gta/Models/theme_colors.dart';
 import 'package:all_gta/Networking/cheat_service.dart';
 import 'package:all_gta/Networking/hidden_location_service.dart';
@@ -8,8 +9,6 @@ import 'package:all_gta/Presentation/Settings_Screen/webview_screen.dart';
 import 'package:all_gta/l10n/app_localizations.dart';
 import 'package:all_gta/main.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:provider/provider.dart';
-import 'package:all_gta/Provider/recent_cheat.dart';
 import 'package:all_gta/Networking/other_app_service.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -30,12 +29,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String selectedPlatformKey = 'xbox';
   String selectedGameKey = 'sanandreas';
 
-  List<String> get platformKeys {
-    if (selectedGameKey == 'libertycity') {
-      return ['playstation'];
-    }
-    return gamePlatforms[selectedGameKey] ?? [];
-  }
+  List<String> get platformKeys =>
+      gameConfigFor(selectedGameKey).supportedPlatforms;
 
   Map<String, String> get localizedPlatforms => {
     'playstation': AppLocalizations.of(context)!.playstation,
@@ -44,26 +39,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     'iphone': AppLocalizations.of(context)!.iphone,
   };
 
-  final Map<String, List<String>> gamePlatforms = {
-    'sanandreas': ['playstation', 'xbox', 'pc', 'iphone'],
-    'vicecity': ['playstation', 'xbox', 'pc', 'iphone'],
-    'gtav': ['playstation', 'xbox', 'pc', 'iphone'],
-    'libertycity': ['playstation'],
-  };
+  final List<String> gameKeys = allGameKeys;
 
-  final List<String> gameKeys = [
-    'gtav',
-    'sanandreas',
-    'vicecity',
-    'libertycity',
-  ];
-
-  Map<String, String> get localizedGames => {
-    'gtav': 'GTA V',
-    'sanandreas': 'San Andreas',
-    'vicecity': 'Vice City',
-    'libertycity': 'Liberty City',
-  };
+  Map<String, String> get localizedGames => gameTitles;
 
   //MARK: Custom Methods
 
@@ -94,16 +72,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await prefs.setString('selectedPlatform', platformKey);
   }
 
-  Future<void> _saveGame(String gameKey) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('selectedGame', gameKey);
-  }
-
   late List<String> allowedGames = [];
 
   Future<void> _loadSelectedGames() async {
     final prefs = await SharedPreferences.getInstance();
-    allowedGames = prefs.getStringList('selectedGames') ?? gameKeys;
+    allowedGames = allowedGamesFrom(
+      prefs.getStringList('selectedGames') ?? gameKeys,
+    );
 
     final savedGame = prefs.getString('selectedGame');
     setState(() {
@@ -112,6 +87,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       } else if (allowedGames.isNotEmpty) {
         selectedGameKey = allowedGames.first;
       }
+      selectedPlatformKey = resolvePlatform(
+        selectedGameKey,
+        prefs.getString('selectedPlatform') ?? selectedPlatformKey,
+      );
     });
     CheatService.updateSelectedGame(selectedGameKey);
     HiddenLocationService.updateHiddenSelectedGame(selectedGameKey);
@@ -170,6 +149,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: const Color.fromRGBO(42, 40, 40, 1),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -203,83 +184,72 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
             const SizedBox(height: 16),
 
-            for (int i = 0; i < allowedGames.length; i++) ...[
-              InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: () async {
-                  final selected = allowedGames[i];
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  children: [
+                  for (int i = 0; i < allowedGames.length; i++) ...[
+                    InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () {
+                        final selected = allowedGames[i];
 
-                  setState(() {
-                    selectedGameKey = selected;
+                        setState(() {
+                          selectedGameKey = selected;
+                          selectedPlatformKey = resolvePlatform(
+                            selected,
+                            selectedPlatformKey,
+                          );
+                        });
 
-                    if (selected == 'libertycity') {
-                      selectedPlatformKey = 'playstation';
-                      _savePlatform('playstation');
-                      widget.onPlatformChanged?.call('playstation');
-                    } else {
-                      if (!gamePlatforms[selected]!.contains(
-                        selectedPlatformKey,
-                      )) {
-                        selectedPlatformKey = gamePlatforms[selected]!.first;
-                        _savePlatform(selectedPlatformKey);
-                        widget.onPlatformChanged?.call(selectedPlatformKey);
-                      }
-                    }
-                  });
+                        Navigator.pop(context);
+                        widget.onGameChanged?.call(selected);
+                      },
 
-                  _saveGame(selected);
-                  CheatService.updateSelectedGame(selected);
-                  HiddenLocationService.updateHiddenSelectedGame(selected);
-
-                  final recentProvider = context.read<RecentCheatsProvider>();
-                  await recentProvider.setGame(selected);
-
-                  // 👇 Call the parent callback last, after the platform is fixed
-                  widget.onGameChanged?.call(selected);
-
-                  Navigator.pop(context);
-                },
-
-                child: Container(
-                  width: double.infinity,
-                  margin: const EdgeInsets.symmetric(
-                    vertical: 6,
-                    horizontal: 16,
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 14,
-                    horizontal: 16,
-                  ),
-                  decoration: BoxDecoration(
-                    color: selectedGameKey == allowedGames[i]
-                        ? const Color.fromRGBO(31, 69, 50, 1)
-                        : const Color.fromRGBO(42, 40, 40, 1),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: selectedGameKey == allowedGames[i]
-                          ? const Color.fromRGBO(31, 164, 106, 1)
-                          : const Color.fromRGBO(76, 72, 72, 1),
-                      width: 1,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        localizedGames[allowedGames[i]] ??
-                            allowedGames[i].capitalize(),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
+                      child: Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.symmetric(
+                          vertical: 6,
+                          horizontal: 16,
                         ),
-                        textAlign: TextAlign.center,
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 14,
+                          horizontal: 16,
+                        ),
+                        decoration: BoxDecoration(
+                          color: selectedGameKey == allowedGames[i]
+                              ? const Color.fromRGBO(31, 69, 50, 1)
+                              : const Color.fromRGBO(42, 40, 40, 1),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: selectedGameKey == allowedGames[i]
+                                ? const Color.fromRGBO(31, 164, 106, 1)
+                                : const Color.fromRGBO(76, 72, 72, 1),
+                            width: 1,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              localizedGames[allowedGames[i]] ??
+                                  allowedGames[i].capitalize(),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
+                  ],
                 ),
               ),
-            ],
+            ),
 
             const SizedBox(height: 45),
           ],

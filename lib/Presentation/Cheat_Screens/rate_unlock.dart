@@ -3,6 +3,7 @@ import 'package:all_gta/Models/bottom_bar.dart';
 import 'package:all_gta/Models/theme_colors.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:all_gta/services/lock_service.dart';
 
 class ReviewToUnlcock extends StatefulWidget {
   const ReviewToUnlcock({super.key});
@@ -12,14 +13,13 @@ class ReviewToUnlcock extends StatefulWidget {
 }
 
 class _ReviewToUnlockState extends State<ReviewToUnlcock> {
-  static const String _reviewUnlockKey = 'unlockedReviewed';
   Future<void> _openReviewAndUnlock(BuildContext context) async {
     final prefs = await SharedPreferences.getInstance();
     String savedGame = prefs.getString('selectedGame') ?? 'sanandreas';
     String savedPlatform = prefs.getString('selectedPlatform') ?? 'pc';
 
     // 👉 Save unlock only when user clicks Review
-    await prefs.setBool(_reviewUnlockKey, true);
+    await LockService.instance.markUnlockedByReview(prefs: prefs);
 
     // 👉 Launch your app’s store URL
     final Uri url = Uri.parse(
@@ -66,78 +66,95 @@ class _ReviewToUnlockState extends State<ReviewToUnlcock> {
         child: SafeArea(
           child: Column(
             children: [
-              const SizedBox(height: 16),
-              const Text('😊', style: TextStyle(fontSize: 40)),
-              const SizedBox(height: 8),
-              Text.rich(
-                TextSpan(
-                  children: [
-                    const TextSpan(
-                      text: '⭐️ Help Us Keep It ',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 26,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    TextSpan(
-                      text: 'Free!',
-                      style: TextStyle(
-                        color: AppColors.primaryButton,
-                        fontSize: 26,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Padding(
-                padding: EdgeInsets.all(8.0),
-                child: Text(
-                  "We’re a small team keeping this app 100% free for you. "
-                  "Quick rating helps us stay alive without interrupting your game. "
-                  "If you ever face an issue, reach out — we’ll do our best to improve!",
-                  style: TextStyle(
-                    color: Colors.grey,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w400,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  vertical: 16,
-                  horizontal: 60,
-                ),
-                decoration: BoxDecoration(
-                  border: Border.all(color: Colors.grey[700]!),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: const Text(
-                  '⭐️ ⭐️ ⭐️ ⭐️ ⭐️',
-                  style: TextStyle(fontSize: 30),
-                ),
-              ),
-              const SizedBox(height: 88),
+              // Scrolls on short screens so the buttons stay visible.
               Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  children: [
-                    _buildReviewCard(
-                      username: "CheatMaster99  ⭐️⭐️⭐️⭐️⭐️",
-                      review:
-                          "Love the cheat code dictation! Makes entering codes so much faster and easier.",
-                    ),
-                    const SizedBox(height: 16),
-                    _buildReviewCard(
-                      username: "GamerOnTheGo  ⭐️⭐️⭐️⭐️⭐️",
-                      review:
-                          "Offline support is a lifesaver — I can use it anywhere, even without internet.",
-                    ),
-                  ],
+                child: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 16),
+                      const Text('😊', style: TextStyle(fontSize: 40)),
+                      const SizedBox(height: 8),
+                      Text.rich(
+                        TextSpan(
+                          children: [
+                            const TextSpan(
+                              text: '⭐️ Help Us Keep It ',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 26,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            TextSpan(
+                              text: 'Free!',
+                              style: TextStyle(
+                                color: AppColors.primaryButton,
+                                fontSize: 26,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Padding(
+                        padding: EdgeInsets.all(8.0),
+                        child: Text(
+                          "We’re a small team keeping this app 100% free for you. "
+                          "Quick rating helps us stay alive without interrupting your game. "
+                          "If you ever face an issue, reach out — we’ll do our best to improve!",
+                          style: TextStyle(
+                            color: Colors.grey,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w400,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 16,
+                              horizontal: 60,
+                            ),
+                            decoration: BoxDecoration(
+                              border: Border.all(color: Colors.grey[700]!),
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: const Text(
+                              '⭐️ ⭐️ ⭐️ ⭐️ ⭐️',
+                              style: TextStyle(fontSize: 30),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 88),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _buildReviewCard(
+                              username: "CheatMaster99  ⭐️⭐️⭐️⭐️⭐️",
+                              review:
+                                  "Love the cheat code dictation! Makes entering codes so much faster and easier.",
+                            ),
+                            const SizedBox(height: 16),
+                            _buildReviewCard(
+                              username: "GamerOnTheGo  ⭐️⭐️⭐️⭐️⭐️",
+                              review:
+                                  "Offline support is a lifesaver — I can use it anywhere, even without internet.",
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                  ),
                 ),
               ),
               Padding(
@@ -155,11 +172,14 @@ class _ReviewToUnlockState extends State<ReviewToUnlcock> {
                   child: const Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Text(
-                        "Review to Unlock",
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w600,
+                      Flexible(
+                        child: Text(
+                          "Review to Unlock",
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ],
